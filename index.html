@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>모모다니역 도보 30분 생활권 지도</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:-apple-system,"Noto Sans KR","Malgun Gothic",sans-serif;color:#0f172a}
+#app{position:relative;width:100%;height:100vh;height:100dvh;overflow:hidden}
+#map{position:absolute;inset:0;background:#e5e7eb}
+#panel{position:absolute;z-index:1000;top:12px;left:12px;bottom:12px;width:380px;background:rgba(255,255,255,.97);border:1px solid #cbd5e1;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.18);display:flex;flex-direction:column}
+#panel header{padding:12px 14px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:8px}
+#panel h1{font-size:15px;font-weight:800}
+#toggle{border:1px solid #cbd5e1;background:#f1f5f9;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+#body{overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+h2{font-size:12.5px;font-weight:800;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1.5px solid #cbd5e1;background:#f8fafc;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer;user-select:none}
+.chip.on{color:#fff;border-color:transparent}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.seg{flex:1;min-width:60px;padding:7px 0;text-align:center;border:1px solid #cbd5e1;border-radius:10px;background:#f1f5f9;font-weight:700;font-size:12.5px;cursor:pointer}
+.seg.on{background:#2563eb;color:#fff;border-color:#2563eb}
+#status{font-size:12px;color:#475569;min-height:16px}
+.item{border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.item:hover,.item.sel{background:#eff6ff;border-color:#2563eb}
+.item small{color:#64748b;display:block;font-size:11px}
+.item b{white-space:nowrap;color:#be123c}
+#list{display:flex;flex-direction:column;gap:6px}
+input[type=password],input[type=text]{width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px}
+details{font-size:12px;color:#475569}
+#reopen{position:absolute;z-index:1001;top:12px;left:12px;display:none;border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:9px 14px;font-weight:800;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+#info{position:absolute;z-index:900;right:12px;top:12px;background:rgba(255,255,255,.96);border:1px solid #cbd5e1;border-radius:12px;padding:8px 12px;font-size:12px;max-width:240px;display:none}
+.pin{width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+@media(max-width:768px){
+ #panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:46vh;height:46dvh}
+ #info{top:8px;right:8px;max-width:200px}
+ #reopen{top:auto;bottom:12px}
+}
+#panel.hide{display:none}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="map"></div>
+ <button id="reopen">☰ 패널 열기</button>
+ <div id="info"></div>
+ <aside id="panel">
+  <header><h1>🚶 모모다니역 도보 생활권</h1><button id="toggle">접기 ✕</button></header>
+  <div id="body">
+   <section><h2>1. 장소 종류 선택</h2><div class="chips" id="chips"></div></section>
+   <section><h2>2. 도보 시간 범위 (80m/분 기준)</h2>
+     <div class="row" id="times"><div class="seg" data-m="10">10분</div><div class="seg" data-m="20">20분</div><div class="seg on" data-m="30">30분</div></div></section>
+   <div id="status">종류를 선택하면 주변 장소를 불러옵니다.</div>
+   <section><h2>결과 (<span id="cnt">0</span>곳 · 가까운 순)</h2><div id="list"></div></section>
+   <details><summary>고급: OpenRouteService 키 (선택)</summary>
+     <p style="margin:6px 0">키를 넣으면 도보 경로가 더 안정적입니다. 이 브라우저(localStorage)에만 저장됩니다.</p>
+     <input type="password" id="orsKey" placeholder="ORS API key"></details>
+   <p style="font-size:11px;color:#64748b;line-height:1.5">데이터 © OpenStreetMap contributors. 목록의 시간은 직선거리×1.3÷80m/분 추정치이고, 장소를 누르면 실제 도보경로 거리로 다시 계산합니다.</p>
+  </div>
+ </aside>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>if(!window.L){document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"><\/script>')}</script>
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+if(!window.L){document.body.insertAdjacentHTML('beforeend','<p style="position:fixed;top:40%;left:10%;right:10%;z-index:9999;background:#fff;padding:16px;border-radius:12px;border:1px solid #cbd5e1">지도 라이브러리(Leaflet)를 불러오지 못했습니다. 네트워크를 확인하세요.</p>');return}
+
+const START=[34.6588,135.5276], SPEED=80, DETOUR=1.3, MAXR=2400;
+const CATS={
+ convenience:{label:"🏪 편의점",color:"#16a34a",q:'nwr["shop"="convenience"]'},
+ station:{label:"🚉 전철역",color:"#2563eb",q:'nwr["railway"="station"];nwr["railway"="halt"];nwr["station"="subway"]'},
+ supermarket:{label:"🛒 마트",color:"#ea580c",q:'nwr["shop"="supermarket"];nwr["shop"="department_store"]'},
+ shopping:{label:"🛍️ 쇼핑",color:"#9333ea",q:'nwr["shop"="mall"];nwr["amenity"="marketplace"];nwr["shop"="clothes"]'},
+ food:{label:"🍜 음식점",color:"#dc2626",q:'nwr["amenity"="restaurant"];nwr["amenity"="fast_food"];nwr["amenity"="cafe"]'}
+};
+const state={cats:new Set(),maxMin:30,data:{},sel:null};
+
+const map=L.map('map',{center:START,zoom:15,zoomControl:false});
+L.control.zoom({position:'bottomright'}).addTo(map);
+const TILES=[
+ ["https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{subdomains:'abcd',maxZoom:19,attribution:'&copy; OpenStreetMap &copy; CARTO'}],
+ ["https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,referrerPolicy:'origin',attribution:'&copy; OpenStreetMap'}],
+ ["https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",{subdomains:'abcd',maxZoom:19,attribution:'&copy; OpenStreetMap &copy; CARTO'}]
+];
+let ti=-1,tl=null,ok=0,er=0;
+function nextTile(){ti++;if(ti>=TILES.length){$('#status').textContent='지도 타일 로딩 실패: 네트워크를 확인하세요.';return}
+ if(tl)map.removeLayer(tl);ok=0;er=0;tl=L.tileLayer(TILES[ti][0],TILES[ti][1]);
+ tl.on('tileload',()=>ok++);tl.on('tileerror',()=>{er++;if(er>=4&&ok===0)nextTile()});tl.addTo(map)}
+nextTile();
+[100,600,1500].forEach(t=>setTimeout(()=>map.invalidateSize(),t));
+addEventListener('resize',()=>map.invalidateSize());
+
+L.marker(START,{icon:L.divIcon({className:'',html:'<div class="pin" style="background:#e11d48;width:30px;height:30px">출발</div>',iconSize:[30,30],iconAnchor:[15,15]})}).addTo(map).bindPopup('<b>모모다니역 (桃谷駅)</b><br>출발 기준점');
+const ring=L.layerGroup().addTo(map), pins=L.layerGroup().addTo(map), routeL=L.layerGroup().addTo(map);
+function drawRings(){ring.clearLayers();[10,20,30].forEach(m=>{L.circle(START,{radius:m*SPEED,color:m==10?'#10b981':m==20?'#3b82f6':'#f59e0b',weight:m<=state.maxMin?2:1,dashArray:'6 6',fill:false,opacity:m<=state.maxMin?.9:.3}).addTo(ring)})}
+drawRings();
+
+const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r;
+ const x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+const estMin=d=>Math.round(d*DETOUR/SPEED);
+
+const chips=$('#chips');
+Object.entries(CATS).forEach(([k,c])=>{const e=document.createElement('div');e.className='chip';e.textContent=c.label;
+ e.onclick=async()=>{if(state.cats.has(k)){state.cats.delete(k);e.classList.remove('on');e.style.background='';}
+  else{state.cats.add(k);e.classList.add('on');e.style.background=c.color;await load(k)}render()};chips.appendChild(e)});
+document.querySelectorAll('#times .seg').forEach(s=>s.onclick=()=>{document.querySelectorAll('#times .seg').forEach(x=>x.classList.remove('on'));s.classList.add('on');state.maxMin=+s.dataset.m;drawRings();render()});
+
+const OVERPASS=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+async function load(k){
+ if(state.data[k])return;
+ const parts=CATS[k].q.split(';').filter(Boolean).map(p=>`${p}(around:${MAXR},${START[0]},${START[1]});`).join('');
+ const q=`[out:json][timeout:25];(${parts});out center tags 800;`;
+ $('#status').textContent=CATS[k].label+' 불러오는 중…';
+ for(const url of OVERPASS){
+  try{
+   const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+   if(!r.ok)throw new Error(r.status);
+   const j=await r.json(),seen=new Set(),out=[];
+   j.elements.forEach(e=>{const lat=e.lat??e.center?.lat,lng=e.lon??e.center?.lon;if(lat==null)return;
+    const t=e.tags||{},name=t['name:ko']||t.name||t['name:en']||t['name:ja']||'(이름 없음)';
+    const key=name+lat.toFixed(4)+lng.toFixed(4);if(seen.has(key))return;seen.add(key);
+    const d=hav(START,[lat,lng]);out.push({id:e.type+e.id,k,name,jp:t.name||'',lat,lng,d,m:estMin(d),brand:t.brand||''})});
+   out.sort((a,b)=>a.d-b.d);state.data[k]=out;
+   $('#status').textContent=CATS[k].label+' '+out.length+'곳 로드 완료';return;
+  }catch(err){console.warn(url,err)}
+ }
+ state.data[k]=[];$('#status').textContent='데이터 서버(Overpass) 응답 실패. 잠시 후 다시 선택하세요.';
+ state.cats.delete(k);document.querySelectorAll('.chip').forEach(c=>{if(c.textContent===CATS[k].label){c.classList.remove('on');c.style.background=''}});
+}
+
+function render(){
+ pins.clearLayers();const list=$('#list');list.innerHTML='';let n=0;
+ const rows=[];state.cats.forEach(k=>(state.data[k]||[]).forEach(p=>{if(p.m<=state.maxMin)rows.push(p)}));
+ rows.sort((a,b)=>a.d-b.d);
+ rows.forEach((p,i)=>{
+  const mk=L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:`<div class="pin" style="background:${CATS[p.k].color}">${CATS[p.k].label.slice(0,2)}</div>`,iconSize:[22,22],iconAnchor:[11,11]})}).addTo(pins);
+  mk.on('click',()=>pick(p));p.mk=mk;n++;
+  if(i<150){const el=document.createElement('div');el.className='item';el.dataset.id=p.id;
+   const l=document.createElement('div');const s=document.createElement('span');s.textContent=p.name;l.appendChild(s);
+   const sm=document.createElement('small');sm.textContent=CATS[p.k].label+(p.jp&&p.jp!==p.name?' · '+p.jp:'');l.appendChild(sm);
+   const b=document.createElement('b');b.textContent='약 '+p.m+'분';el.appendChild(l);el.appendChild(b);
+   el.onclick=()=>{pick(p);map.setView([p.lat,p.lng],16)};list.appendChild(el)}});
+ $('#cnt').textContent=n+(n>150?' (목록 150곳까지 표시)':'');
+}
+
+async function route(a,b){
+ const key=localStorage.getItem('orsKey');
+ if(key){try{const r=await fetch('https://api.openrouteservice.org/v2/directions/foot-walking/geojson',{method:'POST',headers:{'Authorization':key,'Content-Type':'application/json'},body:JSON.stringify({coordinates:[[a[1],a[0]],[b[1],b[0]]]})});
+  if(r.ok){const j=await r.json(),f=j.features[0];return{dist:f.properties.summary.distance,line:f.geometry.coordinates.map(c=>[c[1],c[0]]),src:'OpenRouteService'}}}catch(e){}}
+ try{const r=await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`);
+  if(r.ok){const j=await r.json();if(j.routes&&j.routes[0]){const x=j.routes[0];return{dist:x.distance,line:x.geometry.coordinates.map(c=>[c[1],c[0]]),src:'OSM 보행 라우팅'}}}}catch(e){}
+ return{dist:hav(a,b)*DETOUR,line:[a,b],src:'직선×1.3 추정(경로 서버 실패)',est:true};
+}
+async function pick(p){
+ document.querySelectorAll('.item').forEach(x=>x.classList.toggle('sel',x.dataset.id===p.id));
+ const it=document.querySelector('.item.sel');if(it)it.scrollIntoView({block:'nearest'});
+ const info=$('#info');info.style.display='block';info.textContent='경로 계산 중…';routeL.clearLayers();
+ const r=await route(START,[p.lat,p.lng]);
+ L.polyline(r.line,{color:'#e11d48',weight:5,opacity:.9,dashArray:r.est?'6 8':null}).addTo(routeL);
+ map.fitBounds(L.latLngBounds(r.line),{padding:[50,50]});
+ const min=Math.round(r.dist/SPEED);
+ info.innerHTML='';const t=document.createElement('b');t.textContent=p.name;info.appendChild(t);
+ const d=document.createElement('div');d.style.marginTop='4px';
+ d.textContent=`도보 약 ${min}분 · ${(r.dist/1000).toFixed(2)} km (${r.src})`;info.appendChild(d);
+ if(min>30){const w=document.createElement('div');w.style.color='#b45309';w.textContent='※ 실제 경로 기준 30분 초과';info.appendChild(w)}
+}
+
+const ok_=$('#orsKey');ok_.value=localStorage.getItem('orsKey')||'';
+ok_.onchange=()=>{ok_.value?localStorage.setItem('orsKey',ok_.value.trim()):localStorage.removeItem('orsKey')};
+$('#toggle').onclick=()=>{$('#panel').classList.add('hide');$('#reopen').style.display='block'};
+$('#reopen').onclick=()=>{$('#panel').classList.remove('hide');$('#reopen').style.display='none'};
+})();
+</script>
+</body>
+</html>
